@@ -1,0 +1,51 @@
+# Teleframe build: tests on every push to main; on a tag like 1.1.16-tf.1, a Linux amd64 build of
+# hbbs and hbbr attached to a GitHub release with SHA256 sums (pinned by Teleframe's server setup).
+name: teleframe
+on:
+  push:
+    branches: [main]
+    tags: ['*-tf.*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test-build:
+    runs-on: ubuntu-24.04
+    container: rust:1.90-bookworm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/cargo/registry
+            target
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+      - run: cargo test --lib --test teleframe
+      - run: cargo build --release --bin hbbs --bin hbbr
+      - run: |
+          mkdir dist && cp target/release/hbbs target/release/hbbr dist/
+          cd dist && sha256sum hbbs hbbr > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-amd64
+          path: dist/
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: test-build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-amd64
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+            --notes "Unofficial Teleframe build of rustdesk-server $GITHUB_REF_NAME (Linux amd64, glibc, Debian 12+). Not affiliated with RustDesk. Source: this tag." \
+            hbbs hbbr SHA256SUMS

@@ -1,3 +1,6 @@
+> **Unofficial Teleframe build, not affiliated with RustDesk.** See [TELEFRAME.md](TELEFRAME.md) for what
+> changed. Upstream: https://github.com/rustdesk/rustdesk-server
+
 # RustDesk Server Program
 
 [![build](https://github.com/rustdesk/rustdesk-server/actions/workflows/build.yaml/badge.svg)](https://github.com/rustdesk/rustdesk-server/actions/workflows/build.yaml)
