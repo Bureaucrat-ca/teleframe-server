@@ -104,6 +104,8 @@ impl RendezvousServer {
         let nat_port = port - 1;
         let ws_port = port + 2;
         let pm = PeerMap::new().await?;
+        crate::teleframe::init();
+        crate::teleframe::spawn_status(pm.clone(), Duration::from_millis(REG_TIMEOUT as _));
         log::info!("serial={}", serial);
         let rendezvous_servers = get_servers(&get_arg("rendezvous-servers"), "rendezvous-servers");
         log::info!("Listening on tcp/udp :{}", port);
@@ -415,6 +417,7 @@ impl RendezvousServer {
                         }
                     }
                     if changed {
+                        crate::teleframe::register(&id, addr).await;
                         self.pm.update_pk(id, peer, addr, rk.uuid, rk.pk, ip).await;
                     }
                     let mut msg_out = RendezvousMessage::new();
@@ -496,6 +499,26 @@ impl RendezvousServer {
                         self.tcp_punch.lock().await.insert(try_into_v4(addr), sink);
                     }
                     if let Some(peer) = self.pm.get_in_memory(&rf.id).await {
+                        let online = (peer.read().await.last_reg_time.elapsed().as_millis() as i64)
+                            < REG_TIMEOUT;
+                        if online {
+                            if let Some(reason) = crate::teleframe::relay_request(
+                                &rf.id,
+                                &rf.licence_key,
+                                key,
+                                addr,
+                            )
+                            .await
+                            {
+                                let mut msg_out = RendezvousMessage::new();
+                                msg_out.set_relay_response(RelayResponse {
+                                    refuse_reason: reason,
+                                    ..Default::default()
+                                });
+                                allow_err!(self.send_to_tcp_sync(msg_out, addr).await);
+                                return true;
+                            }
+                        }
                         let mut msg_out = RendezvousMessage::new();
                         rf.socket_addr = AddrMangle::encode(addr).into();
                         msg_out.set_request_relay(rf);
@@ -681,6 +704,7 @@ impl RendezvousServer {
         let mut ph = ph;
         if !key.is_empty() && ph.licence_key != key {
             log::warn!("Authentication failed from {} for peer {} - invalid key", addr, ph.id);
+            crate::teleframe::bad_key(&ph.id, addr, if ws { "ws" } else { "punch" }).await;
             let mut msg_out = RendezvousMessage::new();
             msg_out.set_punch_hole_response(PunchHoleResponse {
                 failure: punch_hole_response::Failure::LICENSE_MISMATCH.into(),
@@ -703,6 +727,16 @@ impl RendezvousServer {
                 let mut msg_out = RendezvousMessage::new();
                 msg_out.set_punch_hole_response(PunchHoleResponse {
                     failure: punch_hole_response::Failure::OFFLINE.into(),
+                    ..Default::default()
+                });
+                return Ok((msg_out, None));
+            }
+            if let Some(reason) =
+                crate::teleframe::session(&id, addr, if ws { "ws" } else { "punch" }).await
+            {
+                let mut msg_out = RendezvousMessage::new();
+                msg_out.set_punch_hole_response(PunchHoleResponse {
+                    other_failure: reason,
                     ..Default::default()
                 });
                 return Ok((msg_out, None));

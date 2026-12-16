@@ -103,6 +103,13 @@ impl Database {
         .await?)
     }
 
+    /// Teleframe: devices ever registered on this instance.
+    pub async fn count_peers(&self) -> ResultType<i64> {
+        Ok(sqlx::query_scalar::<_, i64>("select count(*) from peer")
+            .fetch_one(self.pool.get().await?.deref_mut())
+            .await?)
+    }
+
     pub async fn insert_peer(
         &self,
         id: &str,

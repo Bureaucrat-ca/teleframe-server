@@ -177,4 +177,17 @@ impl PeerMap {
     pub(crate) async fn is_in_memory(&self, id: &str) -> bool {
         self.map.read().await.contains_key(id)
     }
+
+    /// Teleframe: devices registered within `within` (online now).
+    pub(crate) async fn count_online(&self, within: std::time::Duration) -> usize {
+        let peers: Vec<LockPeer> = self.map.read().await.values().cloned().collect();
+        let mut n = 0;
+        for p in peers {
+            let p = p.read().await;
+            if !p.pk.is_empty() && p.last_reg_time.elapsed() < within {
+                n += 1;
+            }
+        }
+        n
+    }
 }
